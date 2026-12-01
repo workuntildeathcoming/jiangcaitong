@@ -1656,6 +1656,9 @@ function mountHeader() {
     b.addEventListener('click', function () {
       var t = q('#wkToday');
       if (!t) return;
+      /* 已经在今天：不转发、不重画、不播 jct-jump。
+       * 倒计时若被收起，仍由 schedule.js 的全局点击监听叫回来。 */
+      if (jctAtToday()) return;
       var sc = document.getElementById('schScroll');
       if (sc) {
         sc.classList.remove('jct-jump');
@@ -1768,6 +1771,30 @@ function jctCursorDay() {
     }
   } catch (e) { /* 用今天 */ }
   return jctToday();
+}
+
+/* 现在看的是不是「今天」本身：周视图看当前周，日视图看 cursor 那天。
+ * 已经在今天时，点「今天」不该再让宿主重画、也不该播跳转淡入 —— 那一下只会
+ * 把滚动位置清零并让倒计时再闪一遍。 */
+function jctAtToday() {
+  try {
+    var page = document.getElementById('page-schedule');
+    if (page && page.classList.contains('is-day')) {
+      var d = jctCursorDay();
+      try {
+        if (typeof dayAnchor === 'function' && !(typeof CFG !== 'undefined' && CFG && CFG.cursor)) {
+          d = dayAnchor() || d;
+        }
+      } catch (e) { /* 用 cursor */ }
+      return jctYmd(d) === jctYmd(jctToday());
+    }
+    /* 历史学期下按钮是「回到现在」，点它是切学期，不能跳 */
+    if (typeof ttIsNow === 'function' && !ttIsNow()) return false;
+    if (typeof currentWeek === 'function' &&
+        typeof CFG !== 'undefined' && CFG &&
+        Number(CFG.week) !== Number(currentWeek())) return false;
+    return true;
+  } catch (e) { return false; }
 }
 
 function calPaint() {
