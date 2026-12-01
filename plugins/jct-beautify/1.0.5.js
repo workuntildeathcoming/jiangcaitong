@@ -1451,7 +1451,15 @@ function paintNowBar() {
     if (bar && bar.parentNode) bar.parentNode.removeChild(bar);
     bar = document.createElement('div');
     bar.id = NOW_ID;
-    bar.className = 'jct-now is-in';
+    /* 点「今天」时滚动区正在播 jct-jump；日视图的 #dayStrip 会被宿主整块重画，
+     * 挂件跟着重建。如果这时再叠一个 is-in，就会「先跟着日期条弹一次、重建后
+     * 又自己弹一次」。重画期间只让父级那一次动画负责，别再重播入场。 */
+    var jumping = false;
+    try {
+      var sc = document.getElementById('schScroll');
+      jumping = !!(sc && sc.classList.contains('jct-jump'));
+    } catch (e) { /* 判断不了就按正常入场 */ }
+    bar.className = 'jct-now' + (jumping ? '' : ' is-in');
     bar.addEventListener('click', nowBarClose);
     /* 只在新建这一次播入场动画；结束后清掉 class，
      * 之后每 20 秒刷内容 / 换落点都不会再闪一遍。 */
@@ -1528,6 +1536,9 @@ function startNowBar() {
   document.addEventListener('click', function (ev) {
     var t = ev.target;
     if (!t || !t.closest) return;
+    /* 我们自己的按钮会转发一次 .click() 给宿主按钮。那次合成点击会再走一遍
+     * 这个监听，多排两次 nowTick；点「今天」时就会多重建一次挂件。 */
+    if (window.__jctQuietClick) return;
     if (t.closest('#wkToday, #jctToday')) nowBarOpen();   /* 点「今天」立刻把倒计时叫回来 */
     if (t.closest('#viewToggle, #wkToday, #jctToday, .daystrip, .wk-title, .wk-btn, .ds-d, .tab, #jctTitle')) {
       setTimeout(nowTick, 120);
@@ -1586,6 +1597,16 @@ function jctWeekText(raw) {
   return String(raw || '').replace(/\s*周[一二三四五六日天]\s*$/, '').trim();
 }
 
+/* 转发点击：标记成「我们自己触发的」，schedule.js 的全局 click 监听会跳过，
+ * 避免一次点「今天」排两次 nowTick、把倒计时重建两遍。 */
+function jctQuietClick(el) {
+  if (!el) return;
+  window.__jctQuietClick = (window.__jctQuietClick || 0) + 1;
+  try { el.click(); } finally {
+    window.__jctQuietClick = Math.max(0, (window.__jctQuietClick || 1) - 1);
+  }
+}
+
 function mountHeader() {
   var page = document.getElementById('page-schedule');
   if (!page) return;
@@ -1641,7 +1662,7 @@ function mountHeader() {
         void sc.offsetWidth;              /* 强制重排，让淡入能重复播放 */
         sc.classList.add('jct-jump');
       }
-      t.click();                          /* 宿主同步 renderSchedule */
+      jctQuietClick(t);                   /* 宿主同步 renderSchedule，别再触发第二遍 nowTick */
       try { fitHeadRow(); } catch (e) {}  /* 同帧把表头行高追回去 */
       try { fitSchedule(); } catch (e) {}
       setTimeout(function () { if (sc) sc.classList.remove('jct-jump'); }, 380);
@@ -1669,7 +1690,7 @@ function mountHeader() {
       } catch (e) {}
       /* 优先用文档里的宿主按钮；旧 weekbar 若被换掉，q() 拿不到就不会切。 */
       var t = document.getElementById('viewToggle') || q('#viewToggle');
-      if (t) t.click();                    /* 宿主同步 renderSchedule */
+      if (t) jctQuietClick(t);             /* 宿主同步 renderSchedule */
       try { fitHeadRow(); } catch (e) {}
       try { fitSchedule(); } catch (e) {}
       setTimeout(function () { if (sc) sc.classList.remove('jct-view'); }, 300);
